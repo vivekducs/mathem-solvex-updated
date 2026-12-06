@@ -1,12 +1,16 @@
-import Report from '../models/Report.js';
+const mongoose = require('mongoose');
+const Report = require('../models/Report.js');
 
 // @desc    Create a new report (by a student)
 // @route   POST /api/reports
-export const createReport = async (req, res) => {
+exports.createReport = async (req, res) => {
     try {
         const { questionId, issueDescription } = req.body;
         if (!questionId || !issueDescription) {
             return res.status(400).json({ message: 'Question ID and description are required.' });
+        }
+        if (!mongoose.Types.ObjectId.isValid(questionId)) {
+            return res.status(400).json({ message: 'Invalid question ID.' });
         }
         const newReport = new Report({ questionId, issueDescription });
         await newReport.save();
@@ -18,7 +22,7 @@ export const createReport = async (req, res) => {
 
 // @desc    Get all reports with status filtering (Admin only)
 // @route   GET /api/reports?status=Pending
-export const getReports = async (req, res) => {
+exports.getReports = async (req, res) => {
     try {
         const { status = 'Pending' } = req.query;
         const reports = await Report.find({ status: status })
@@ -33,7 +37,7 @@ export const getReports = async (req, res) => {
 
 // @desc    Update a report's status (e.g., to "Resolved")
 // @route   PATCH /api/reports/:id/status
-export const updateReportStatus = async (req, res) => {
+exports.updateReportStatus = async (req, res) => {
     try {
         const { status } = req.body;
         if (!status || !['Pending', 'Resolved', 'Dismissed'].includes(status)) {
@@ -56,7 +60,7 @@ export const updateReportStatus = async (req, res) => {
 
 // @desc    Delete a report by its ID (Admin only)
 // @route   DELETE /api/reports/:id
-export const deleteReport = async (req, res) => {
+exports.deleteReport = async (req, res) => {
     try {
         const report = await Report.findById(req.params.id);
         if (!report) {

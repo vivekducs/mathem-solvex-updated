@@ -32,7 +32,7 @@ exports.generateSitemap = async (req, res) => {
 
     for (const q of questions) {
       links.push({
-        url: `/questions/${q._id}`,
+        url: `/question/${q._id}`,
         changefreq: 'weekly',
         priority: 0.7,
         lastmod: q?.updatedAt ? new Date(q.updatedAt).toISOString() : undefined,
