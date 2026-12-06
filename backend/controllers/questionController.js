@@ -1,7 +1,23 @@
 const mongoose = require('mongoose');
 const NodeCache = require('node-cache');
 const Question = require('../models/Question.js'); // Ensure this path is correct
-const { uploadImage, deleteImage } = require('../utils/storageUtils.js');
+const { uploadImage, deleteUnusedImages, extractStorageUrlsFromHtml } = require('../utils/storageUtils.js');
+
+const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const collectQuestionAllImageUrls = (q) => {
+    if (!q) return [];
+    const optionImageUrls = (q.options || []).map((opt) => opt?.imageURL).filter(Boolean);
+    const optionHtmlUrls = (q.options || []).flatMap((opt) => extractStorageUrlsFromHtml(opt?.text));
+    return [
+        q.questionImageURL,
+        q.explanationImageURL,
+        ...optionImageUrls,
+        ...extractStorageUrlsFromHtml(q.questionText),
+        ...extractStorageUrlsFromHtml(q.explanationText),
+        ...optionHtmlUrls,
+    ].filter(Boolean);
+};
 
 
 // Application-level in-memory cache
@@ -56,20 +72,24 @@ exports.getQuestions = async (req, res) => {
             if (isNumericSearch) {
                 query.questionNumber = parseInt(search);
             } else {
+                const safeSearch = escapeRegex(search);
                 query.$or = [
-                    { questionText: { $regex: search, $options: 'i' } },
-                    { subject: { $regex: search, $options: 'i' } },
-                    { topic: { $regex: search, $options: 'i' } },
-                    { 'options.text': { $regex: search, $options: 'i' } }, // Search within option texts
+                    { questionText: { $regex: safeSearch, $options: 'i' } },
+                    { subject: { $regex: safeSearch, $options: 'i' } },
+                    { topic: { $regex: safeSearch, $options: 'i' } },
+                    { 'options.text': { $regex: safeSearch, $options: 'i' } }, // Search within option texts
                 ];
             }
         }
 
         // Add filters
         if (exam) query.exam = exam;
-        if (subject) query.subject = { $regex: subject, $options: 'i' };
-        if (topic) query.topic = { $regex: topic, $options: 'i' };
-        if (year) query.year = parseInt(year);
+        if (subject) query.subject = { $regex: escapeRegex(subject), $options: 'i' };
+        if (topic) query.topic = { $regex: escapeRegex(topic), $options: 'i' };
+        if (year) {
+            const parsedYear = parseInt(year, 10);
+            if (!Number.isNaN(parsedYear)) query.year = parsedYear;
+        }
 
         const options = {
             page: parseInt(page),
@@ -114,13 +134,17 @@ exports.getPublicQuestions = async (req, res) => {
         // Add your filter logic back in here, based on req.query
         // Example:
         if (req.query.exam) query.exam = req.query.exam;
-        if (req.query.subject) query.subject = { $regex: req.query.subject, $options: 'i' };
-        if (req.query.topic) query.topic = { $regex: req.query.topic, $options: 'i' };
-        if (req.query.year) query.year = parseInt(req.query.year);
+        if (req.query.subject) query.subject = { $regex: escapeRegex(req.query.subject), $options: 'i' };
+        if (req.query.topic) query.topic = { $regex: escapeRegex(req.query.topic), $options: 'i' };
+        if (req.query.year) {
+            const parsedYear = parseInt(req.query.year, 10);
+            if (!Number.isNaN(parsedYear)) query.year = parsedYear;
+        }
         if (req.query.search) {
+            const safeSearch = escapeRegex(req.query.search);
             query.$or = [
-                { questionText: { $regex: req.query.search, $options: 'i' } },
-                { 'options.text': { $regex: req.query.search, $options: 'i' } },
+                { questionText: { $regex: safeSearch, $options: 'i' } },
+                { 'options.text': { $regex: safeSearch, $options: 'i' } },
                 // Add questionNumber search if applicable
                 ...(!isNaN(parseInt(req.query.search)) && parseInt(req.query.search).toString() === req.query.search
                     ? [{ questionNumber: parseInt(req.query.search) }]
@@ -341,6 +365,8 @@ exports.updateQuestion = async (req, res) => {
             return res.status(404).json({ message: 'Question not found.' });
         }
 
+        const previousImageUrls = collectQuestionAllImageUrls(question);
+
         // --- Update scalar fields ---
         question.exam = exam;
         question.subject = subject;
@@ -356,71 +382,46 @@ exports.updateQuestion = async (req, res) => {
         question.difficulty = difficulty || 'Medium';
 
         // --- Handle main question image ---
-        if (req.files && req.files.questionImage && req.files.questionImage.length > 0) { // New image uploaded
-            await deleteImage(question.questionImageURL);
+        if (req.files && req.files.questionImage && req.files.questionImage.length > 0) {
             const result = await uploadImage(req.files.questionImage[0].path, 'maarula-questions');
             question.questionImageURL = result.secure_url;
-        } else if (clearQuestionImage === 'true' && question.questionImageURL) {
-            // Frontend explicitly says to clear the image
-            await deleteImage(question.questionImageURL);
+        } else if (clearQuestionImage === 'true') {
             question.questionImageURL = '';
         }
 
         // --- Handle explanation image ---
-        if (req.files && req.files.explanationImage && req.files.explanationImage.length > 0) { // New image uploaded
-            await deleteImage(question.explanationImageURL);
+        if (req.files && req.files.explanationImage && req.files.explanationImage.length > 0) {
             const result = await uploadImage(req.files.explanationImage[0].path, 'maarula-explanations');
             question.explanationImageURL = result.secure_url;
-        } else if (clearExplanationImage === 'true' && question.explanationImageURL) {
-            // Frontend explicitly says to clear the image
-            await deleteImage(question.explanationImageURL);
+        } else if (clearExplanationImage === 'true') {
             question.explanationImageURL = '';
         }
 
         // --- Handle options (including their images) ---
         const finalOptions = [];
-        const oldOptionImageMap = new Map(question.options.map((opt, idx) => [`option_${idx}`, opt.imageURL])); // Map old images by original index
 
         for (let i = 0; i < parsedOptions.length; i++) {
-            const newOptionData = { ...parsedOptions[i] }; // Clone to avoid modifying original parsed data
+            const newOptionData = { ...parsedOptions[i] };
             const optionImageKey = `option_${i}_image`;
-            const oldImageUrlForThisIndex = oldOptionImageMap.get(`option_${i}`);
 
-            // 1. Handle new option image upload
             if (req.files && req.files[optionImageKey] && req.files[optionImageKey].length > 0) {
-                if (oldImageUrlForThisIndex) { // Delete old image if it existed for this option
-                    await deleteImage(oldImageUrlForThisIndex); 
-                }
                 const result = await uploadImage(req.files[optionImageKey][0].path, 'maarula-options');
                 newOptionData.imageURL = result.secure_url;
-            } 
-            // 2. Handle explicit clear request from frontend
-            else if (req.body[`clearOption_${i}_Image`] === 'true' && (newOptionData.imageURL || oldImageUrlForThisIndex)) {
-                 await deleteImage(newOptionData.imageURL || oldImageUrlForThisIndex);
-                 newOptionData.imageURL = ''; // Clear the URL in the data
+            } else if (req.body[`clearOption_${i}_Image`] === 'true') {
+                newOptionData.imageURL = '';
             }
-            // 3. If no new upload and no clear, retain existing image URL from parsedOptions
-            // This is already handled by `newOptionData = { ...parsedOptions[i] }` if the frontend sends it back.
-            // If the frontend *doesn't* send back the imageURL when it hasn't changed, 
-            // you might need additional logic here to re-add the oldImageUrlForThisIndex if `newOptionData.imageURL` is empty.
-            // For now, assuming frontend sends back existing image URLs if not changed/cleared.
 
             finalOptions.push(newOptionData);
         }
 
-        // Logic to delete images for options that were completely removed (not just updated)
-        const currentImageUrlsInDB = new Set(question.options.map(opt => opt.imageURL).filter(Boolean));
-        const finalImageUrls = new Set(finalOptions.map(opt => opt.imageURL).filter(Boolean));
-        
-        for (const url of currentImageUrlsInDB) {
-            if (!finalImageUrls.has(url)) { // If an old image URL is no longer in the final options
-                await deleteImage(url);
-            }
-        }
+        question.options = finalOptions;
 
-        question.options = finalOptions; // Replace with the updated options array
+        await question.save();
 
-        await question.save(); // This will not trigger pre('save') for questionNumber as `isNew` is false
+        // Delete any old/replaced/removed images (including rich-text HTML images) AFTER save succeeds
+        const activeImageUrls = collectQuestionAllImageUrls(question);
+        await deleteUnusedImages(previousImageUrls, activeImageUrls);
+
         bustCache(); // invalidate public caches
         res.status(200).json(question);
 
@@ -450,14 +451,10 @@ exports.deleteQuestion = async (req, res) => {
             return res.status(404).json({ message: 'Question not found.' });
         }
 
-        // Delete associated images from Cloudinary before deleting the question
-        await deleteImage(question.questionImageURL);
-        await deleteImage(question.explanationImageURL);
-        for (const option of question.options) {
-            await deleteImage(option.imageURL);
-        }
+        const urlsToDelete = collectQuestionAllImageUrls(question);
 
         await Question.findByIdAndDelete(id);
+        await deleteUnusedImages(urlsToDelete, []);
         bustCache(); // invalidate public caches
         res.status(200).json({ message: 'Question deleted successfully.' });
 

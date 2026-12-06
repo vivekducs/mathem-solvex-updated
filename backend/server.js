@@ -123,7 +123,10 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-    console.error(err.stack);
+    if (err.name === 'MulterError' || (err.message && err.message.includes('image uploads'))) {
+        return res.status(400).json({ message: err.message });
+    }
+    console.error(err.stack || err);
     res.status(500).json({
         message: 'An unexpected error occurred on the server.',
         error: process.env.NODE_ENV === 'development' ? err.message : undefined,

@@ -1,5 +1,5 @@
 const Post = require('../models/Post');
-const { uploadImage, deleteImage, extractStorageUrlsFromHtml } = require('../utils/storageUtils');
+const { uploadImage, deleteImage, deleteUnusedImages, extractStorageUrlsFromHtml } = require('../utils/storageUtils');
 
 
 // Helper: slugify title consistently
@@ -22,14 +22,19 @@ exports.getPosts = async (req, res) => {
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit || '50', 10)));
     const skip = (page - 1) * limit;
 
+    const filter = {};
+    if (req.query.category) {
+      filter.category = req.query.category;
+    }
+
     // Projection: small card data (fast)
     const projection = 'title slug category featuredImage createdAt updatedAt';
     const [posts, total] = await Promise.all([
-      Post.find({}, projection, { lean: true })
+      Post.find(filter, projection, { lean: true })
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
-      Post.countDocuments({})
+      Post.countDocuments(filter)
     ]);
 
     res.set('Cache-Control', 'public, max-age=60'); // 60s cache OK for list
@@ -111,13 +116,21 @@ exports.createPost = async (req, res) => {
 // PUT /api/posts/:id  (admin update)
 exports.updatePost = async (req, res) => {
   try {
-    const updateData = { ...req.body };
+    const allowedFields = ['title', 'content', 'category', 'metaDescription', 'keywords', 'videoURL', 'featuredImage'];
+    const updateData = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updateData[field] = req.body[field];
+      }
+    }
 
     // Normalize keywords
-    if (updateData.keywords) {
+    if (updateData.keywords !== undefined) {
       updateData.keywords = Array.isArray(updateData.keywords)
         ? updateData.keywords
-        : updateData.keywords.split(',').map(k => k.trim()).filter(Boolean);
+        : typeof updateData.keywords === 'string'
+          ? updateData.keywords.split(',').map(k => k.trim()).filter(Boolean)
+          : [];
     }
 
     // If title changes, regenerate slug and check uniqueness (excluding current doc)
@@ -130,29 +143,33 @@ exports.updatePost = async (req, res) => {
       updateData.slug = newSlug;
     }
 
-    // If content changes, find orphaned images
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
 
-    if (updateData.content) {
-      const oldUrls = extractStorageUrlsFromHtml(post.content);
-      const newUrls = extractStorageUrlsFromHtml(updateData.content);
-      const orphanedUrls = oldUrls.filter(url => !newUrls.includes(url));
-      for (const url of orphanedUrls) {
-        await deleteImage(url);
-      }
-    }
+    const oldFeaturedImage = post.featuredImage;
+    const oldContentUrls = extractStorageUrlsFromHtml(post.content);
 
-    // New featured image
+    // Upload new featured image first (before deleting the old one)
     if (req.file) {
-      if (post.featuredImage) {
-        await deleteImage(post.featuredImage);
-      }
       const result = await uploadImage(req.file.path, 'maarula-posts');
       updateData.featuredImage = result.secure_url;
+    } else if (req.body.clearFeaturedImage === 'true') {
+      updateData.featuredImage = '';
     }
 
     const updated = await Post.findByIdAndUpdate(req.params.id, updateData, { new: true, lean: true });
+
+    // Clean up orphaned images from Cloudflare R2 AFTER DB update succeeds
+    const activeUrls = [
+      updated.featuredImage,
+      ...extractStorageUrlsFromHtml(updated.content),
+    ];
+    const previousUrls = [
+      oldFeaturedImage,
+      ...oldContentUrls,
+    ];
+    await deleteUnusedImages(previousUrls, activeUrls);
+
     res.status(200).json(updated);
 
   } catch (e) {
@@ -167,15 +184,13 @@ exports.deletePost = async (req, res) => {
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
 
-    if (post.featuredImage) {
-      await deleteImage(post.featuredImage);
-    }
-    const contentUrls = extractStorageUrlsFromHtml(post.content);
-    for (const url of contentUrls) {
-      await deleteImage(url);
-    }
+    const urlsToDelete = [
+      post.featuredImage,
+      ...extractStorageUrlsFromHtml(post.content),
+    ];
 
     await post.deleteOne();
+    await deleteUnusedImages(urlsToDelete, []);
     res.status(200).json({ message: 'Post deleted successfully' });
 
   } catch (e) {
