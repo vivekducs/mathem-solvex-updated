@@ -89,3 +89,26 @@
   background-color: #22c55e;
   color: white;
 }
+.dismissBtn {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+.dismissBtn:hover {
+  background-color: #f59e0b;
+  color: white;
+}
+.deleteBtn {
+  background-color: #fee2e2;
+  color: #dc2626;
+}
+.deleteBtn:hover {
+  background-color: #ef4444;
+  color: white;
+}
+.deletedTag {
+  display: inline-block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #94a3b8;
+  font-style: italic;
+}

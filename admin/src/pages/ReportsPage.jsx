@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../api';
 import toast from 'react-hot-toast';
 import styles from './ReportsPage.module.css'; // A new, dedicated CSS file
-import { Edit, CheckCircle } from 'lucide-react';
+import { Edit, CheckCircle, XCircle, Trash2 } from 'lucide-react';
 
 const ReportsPage = () => {
     const [reports, setReports] = useState([]);
@@ -41,6 +41,17 @@ const ReportsPage = () => {
         }
     };
 
+    const handleDeleteReport = async (id) => {
+        if (!window.confirm('Are you sure you want to permanently delete this report?')) return;
+        try {
+            await api.delete(`/reports/${id}`);
+            toast.success('Report deleted.');
+            fetchReports();
+        } catch (error) {
+            toast.error('Failed to delete report.');
+        }
+    };
+
     return (
         <div className={styles.container}>
             <header className={styles.header}>
@@ -60,6 +71,12 @@ const ReportsPage = () => {
                         className={`${styles.tabButton} ${activeTab === 'Resolved' ? styles.activeTab : ''}`}
                     >
                         Resolved
+                    </button>
+                    <button 
+                        onClick={() => setActiveTab('Dismissed')} 
+                        className={`${styles.tabButton} ${activeTab === 'Dismissed' ? styles.activeTab : ''}`}
+                    >
+                        Dismissed
                     </button>
                 </div>
 
@@ -81,27 +98,51 @@ const ReportsPage = () => {
                                 reports.map(report => (
                                     <tr key={report._id}>
                                         <td className={styles.questionInfo}>
-                                            <strong>{report.questionId?.exam}</strong> - {report.questionId?.subject}
+                                            {report.questionId?._id ? (
+                                                <>
+                                                    <strong>{report.questionId.exam}</strong> - {report.questionId.subject}
+                                                </>
+                                            ) : (
+                                                <span className={styles.deletedTag}>Question Deleted</span>
+                                            )}
                                         </td>
                                         <td>{report.issueDescription}</td>
                                         <td>{new Date(report.createdAt).toLocaleDateString()}</td>
                                         <td className={styles.actionsCell}>
-                                            <Link 
-                                                to={`/admin/questions/edit/${report.questionId?._id}`} 
-                                                className={`${styles.actionBtn} ${styles.editBtn}`} 
-                                                title="Edit this question"
-                                            >
-                                                <Edit size={18} /> Edit Question
-                                            </Link>
-                                            {report.status === 'Pending' && (
-                                                <button 
-                                                    onClick={() => handleStatusUpdate(report._id, 'Resolved')} 
-                                                    className={`${styles.actionBtn} ${styles.resolveBtn}`} 
-                                                    title="Mark as Resolved"
+                                            {report.questionId?._id && (
+                                                <Link 
+                                                    to={`/admin/questions/edit/${report.questionId._id}`} 
+                                                    className={`${styles.actionBtn} ${styles.editBtn}`} 
+                                                    title="Edit this question"
                                                 >
-                                                    <CheckCircle size={18} /> Mark Resolved
-                                                </button>
+                                                    <Edit size={18} /> Edit Question
+                                                </Link>
                                             )}
+                                            {report.status === 'Pending' && (
+                                                <>
+                                                    <button 
+                                                        onClick={() => handleStatusUpdate(report._id, 'Resolved')} 
+                                                        className={`${styles.actionBtn} ${styles.resolveBtn}`} 
+                                                        title="Mark as Resolved"
+                                                    >
+                                                        <CheckCircle size={18} /> Mark Resolved
+                                                    </button>
+                                                    <button 
+                                                        onClick={() => handleStatusUpdate(report._id, 'Dismissed')} 
+                                                        className={`${styles.actionBtn} ${styles.dismissBtn}`} 
+                                                        title="Dismiss Report"
+                                                    >
+                                                        <XCircle size={18} /> Dismiss
+                                                    </button>
+                                                </>
+                                            )}
+                                            <button 
+                                                onClick={() => handleDeleteReport(report._id)} 
+                                                className={`${styles.actionBtn} ${styles.deleteBtn}`} 
+                                                title="Delete Report"
+                                            >
+                                                <Trash2 size={18} /> Delete
+                                            </button>
                                         </td>
                                     </tr>
                                 ))
