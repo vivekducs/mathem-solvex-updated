@@ -49,8 +49,10 @@ const migrateImages = async () => {
                 // Upload to S3
                 const result = await uploadImage(tempFilePath, folder);
                 
-                // Cleanup temp file
-                fs.unlinkSync(tempFilePath);
+                // Cleanup temp file if still present
+                if (fs.existsSync(tempFilePath)) {
+                    fs.unlinkSync(tempFilePath);
+                }
 
                 console.log(`  -> New URL: ${result.secure_url}`);
                 return result.secure_url;
