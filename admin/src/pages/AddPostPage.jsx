@@ -24,6 +24,7 @@ const AddPostPage = () => {
   });
 
   const [featuredImageFile, setFeaturedImageFile] = useState(null);
+  const [clearFeaturedImage, setClearFeaturedImage] = useState(false);
   const [imagePreview, setImagePreview] = useState('');
   const [loading, setLoading] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -79,6 +80,7 @@ const AddPostPage = () => {
     if (!file.type.startsWith('image/')) { toast.error('Please select an image file.'); return; }
     if (file.size > 4 * 1024 * 1024) { toast.error('Image too large (max 4 MB).'); return; }
     setFeaturedImageFile(file);
+    setClearFeaturedImage(false);
     setImagePreview(URL.createObjectURL(file));
     setIsDirty(true);
   };
@@ -90,12 +92,14 @@ const AddPostPage = () => {
     if (!file.type.startsWith('image/')) { toast.error('Please drop an image file.'); return; }
     if (file.size > 4 * 1024 * 1024) { toast.error('Image too large (max 4 MB).'); return; }
     setFeaturedImageFile(file);
+    setClearFeaturedImage(false);
     setImagePreview(URL.createObjectURL(file));
     setIsDirty(true);
   };
 
   const removeImage = () => {
     setFeaturedImageFile(null);
+    setClearFeaturedImage(true);
     setImagePreview('');
     setFormData(prev => ({ ...prev, featuredImage: '' }));
     setIsDirty(true);
@@ -140,12 +144,19 @@ const AddPostPage = () => {
     
     setLoading(true);
     const submissionData = new FormData();
-    const contentWithMeta = `${formData.content}
+    const cleanedContent = formData.content
+      .replace(/<div[^>]*data-meta-category="[^"]*"[^>]*><\/div>/gi, '')
+      .trim();
+    const contentWithMeta = `${cleanedContent}
       <div data-meta-category="${formData.category}" style="display:none"></div>`;
     Object.keys(formData).forEach(key => {
       submissionData.append(key, key === 'content' ? contentWithMeta : formData[key]);
     });
-    if (featuredImageFile) submissionData.append('featuredImage', featuredImageFile);
+    if (featuredImageFile) {
+      submissionData.append('featuredImage', featuredImageFile);
+    } else if (clearFeaturedImage) {
+      submissionData.append('clearFeaturedImage', 'true');
+    }
 
     try {
       if (isEditMode) await api.put(`/posts/${id}`, submissionData);
