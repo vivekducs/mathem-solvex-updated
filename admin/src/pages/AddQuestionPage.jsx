@@ -7,6 +7,7 @@ import styles from './AddQuestionPage.module.css';
 import toast from 'react-hot-toast';
 import MathLiveModal from '../components/MathLiveModal';
 import MathPreview from '../components/MathPreview'; // Reusing existing preview
+import DocumentImportPanel from '../components/DocumentImportPanel';
 import { PlusCircle, Trash2, Eye, LayoutTemplate, Image as ImageIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -286,6 +287,22 @@ const AddQuestionPage = () => {
         }
     };
 
+    const handleApplyExtractedQuestion = (extracted) => {
+        setEditorMode('latex');
+        setFormData(prev => ({
+            ...prev,
+            questionText: extracted.questionText || '',
+            explanationText: extracted.explanationText || '',
+            options: (extracted.options && extracted.options.length >= 2)
+                ? extracted.options.map((opt) => ({
+                    text: opt.text || '',
+                    imageURL: '',
+                    isCorrect: Boolean(opt.isCorrect),
+                }))
+                : prev.options,
+        }));
+    };
+
     if (loading && isEditMode) return <div className={styles.loaderSpinner}>Loading Question...</div>;
 
     return (
@@ -308,6 +325,9 @@ const AddQuestionPage = () => {
 
                 {/* Editor Pane */}
                 <div className={styles.editorPane}>
+                    {!isEditMode && (
+                        <DocumentImportPanel onApplyQuestion={handleApplyExtractedQuestion} />
+                    )}
                     <form onSubmit={handleSubmit} className={styles.formContainer}>
                         <AnimatePresence>
                             {error && (
