@@ -1,5 +1,6 @@
 const Post = require('../models/Post');
 const { uploadImage, deleteImage, deleteUnusedImages, extractStorageUrlsFromHtml } = require('../utils/storageUtils');
+const sanitizeRichHtml = require('../utils/sanitizeRichHtml');
 
 
 // Helper: slugify title consistently
@@ -89,7 +90,7 @@ exports.createPost = async (req, res) => {
 
     const postData = {
       title,
-      content,
+      content: sanitizeRichHtml(content),
       slug,
       category,
       metaDescription,
@@ -131,6 +132,10 @@ exports.updatePost = async (req, res) => {
         : typeof updateData.keywords === 'string'
           ? updateData.keywords.split(',').map(k => k.trim()).filter(Boolean)
           : [];
+    }
+
+    if (typeof updateData.content === 'string') {
+      updateData.content = sanitizeRichHtml(updateData.content);
     }
 
     // If title changes, regenerate slug and check uniqueness (excluding current doc)

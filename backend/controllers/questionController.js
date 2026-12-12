@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const NodeCache = require('node-cache');
 const Question = require('../models/Question.js'); // Ensure this path is correct
 const { uploadImage, deleteUnusedImages, extractStorageUrlsFromHtml } = require('../utils/storageUtils.js');
+const sanitizeRichHtml = require('../utils/sanitizeRichHtml.js');
 
 const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -276,12 +277,17 @@ exports.createQuestion = async (req, res) => {
             explanationImageURL = result.secure_url;
         }
 
+        const sanitizedOptions = parsedOptions.map((opt) => ({
+            ...opt,
+            text: typeof opt?.text === 'string' ? sanitizeRichHtml(opt.text) : opt?.text,
+        }));
+
         // Upload images for options if provided
-        for (let i = 0; i < parsedOptions.length; i++) {
+        for (let i = 0; i < sanitizedOptions.length; i++) {
             const optionImageKey = `option_${i}_image`;
             if (req.files && req.files[optionImageKey] && req.files[optionImageKey].length > 0) {
                 const result = await uploadImage(req.files[optionImageKey][0].path, 'maarula-options');
-                parsedOptions[i].imageURL = result.secure_url;
+                sanitizedOptions[i].imageURL = result.secure_url;
             }
         }
 
@@ -291,10 +297,10 @@ exports.createQuestion = async (req, res) => {
             subject,
             topic,
             year: year ? Number(year) : undefined,
-            questionText,
+            questionText: sanitizeRichHtml(questionText),
             questionImageURL,
-            options: parsedOptions,
-            explanationText,
+            options: sanitizedOptions,
+            explanationText: sanitizeRichHtml(explanationText),
             explanationImageURL,
             videoURL,
             difficulty: difficulty || 'Medium', // Use provided difficulty or default
@@ -376,8 +382,8 @@ exports.updateQuestion = async (req, res) => {
         } else {
             question.year = undefined;
         }
-        question.questionText = questionText;
-        question.explanationText = explanationText;
+        question.questionText = sanitizeRichHtml(questionText);
+        question.explanationText = sanitizeRichHtml(explanationText);
         question.videoURL = videoURL;
         question.difficulty = difficulty || 'Medium';
 
@@ -401,7 +407,10 @@ exports.updateQuestion = async (req, res) => {
         const finalOptions = [];
 
         for (let i = 0; i < parsedOptions.length; i++) {
-            const newOptionData = { ...parsedOptions[i] };
+            const newOptionData = {
+                ...parsedOptions[i],
+                text: typeof parsedOptions[i]?.text === 'string' ? sanitizeRichHtml(parsedOptions[i].text) : parsedOptions[i]?.text,
+            };
             const optionImageKey = `option_${i}_image`;
 
             if (req.files && req.files[optionImageKey] && req.files[optionImageKey].length > 0) {
