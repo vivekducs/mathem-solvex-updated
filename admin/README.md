@@ -1,13 +1,13 @@
-# 🛠️ Admin Panel – Question Management System
+#  Admin Panel – Question Management System
 
 This admin panel is part of the full-stack Question & Answer platform.  
 It enables administrators to **manage questions, filters, and content efficiently** with a scalable and production-ready architecture.
 
 ---
 
-## 🚀 Features
+##  Features
 
-### 📌 Question Management
+###  Question Management
 - Add new questions with rich text (TinyMCE)
 - Edit existing questions
 - Delete questions
@@ -18,7 +18,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-### 🔍 Advanced Filtering & Search
+###  Advanced Filtering & Search
 - Filter by:
   - Exam (NIMCET, CUET PG, JEE, etc.)
   - Subject
@@ -28,7 +28,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-### 📄 Pagination System
+###  Pagination System
 - Server-side pagination
 - Configurable page size
 - **Direct page navigation (Go to page)**
@@ -36,14 +36,14 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-### 💾 State Persistence (UX Optimization)
+###  State Persistence (UX Optimization)
 - Current page is preserved using `sessionStorage`
 - Refresh-safe pagination
 - No unnecessary resets after navigation
 
 ---
 
-### 🔃 Sorting System
+###  Sorting System
 - Sort by:
   - Question Number
   - Exam
@@ -53,7 +53,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## 🧠 Architecture Overview
+##  Architecture Overview
 
 ### Frontend Stack
 - React (Vite)
@@ -75,7 +75,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## 🔗 Routing Design
+##  Routing Design
 
 | Route | Description |
 |------|------------|
@@ -85,7 +85,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## ⚙️ Key Design Decisions
+##  Key Design Decisions
 
 ### 1. Shared Add/Edit Component
 - Single component (`AddQuestionPage`)
@@ -114,7 +114,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## 🧪 Error Handling
+##  Error Handling
 
 - Toast-based notifications (`react-hot-toast`)
 - Graceful API failure handling
@@ -122,7 +122,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## 🔐 Security
+##  Security
 
 - Protected routes using authentication middleware
 - API access controlled via JWT
@@ -130,7 +130,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## 📈 Performance Optimizations
+##  Performance Optimizations
 
 - Debounced search input (`useDebounce`)
 - Server-side filtering & sorting
@@ -138,7 +138,7 @@ It enables administrators to **manage questions, filters, and content efficientl
 
 ---
 
-## 🛠️ Setup Instructions
+##  Setup Instructions
 
 ```bash
 # Install dependencies
