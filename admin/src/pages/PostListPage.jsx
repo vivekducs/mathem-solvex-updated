@@ -16,14 +16,32 @@ const PostListPage = () => {
     const [currentPage, setCurrentPage] = useState(1);
     const [sortConfig, setSortConfig] = useState({ key: 'createdAt', direction: 'desc' });
 
-    // 1. Fetch ALL posts once, just like your original code
+    // 1. Fetch ALL posts across paginated backend responses (backend caps limit at 50)
      useEffect(() => {
         const fetchPosts = async () => {
             try {
-                const response = await api.get('/posts');
-                // This new logic checks if the response is an array or an object
-                const postsData = Array.isArray(response.data) ? response.data : response.data.posts;
-                setAllPosts(postsData || []); // Always set an array, even if the data is empty
+                const firstRes = await api.get('/posts?page=1&limit=50');
+                const firstData = firstRes.data;
+                if (Array.isArray(firstData)) {
+                    setAllPosts(firstData);
+                    return;
+                }
+
+                let combinedPosts = [...(firstData?.posts || [])];
+                const totalPages = firstData?.totalPages || 1;
+                if (totalPages > 1) {
+                    const restRequests = [];
+                    for (let p = 2; p <= totalPages; p++) {
+                        restRequests.push(api.get(`/posts?page=${p}&limit=50`));
+                    }
+                    const restResponses = await Promise.all(restRequests);
+                    restResponses.forEach((r) => {
+                        if (Array.isArray(r.data?.posts)) {
+                            combinedPosts = combinedPosts.concat(r.data.posts);
+                        }
+                    });
+                }
+                setAllPosts(combinedPosts);
             } catch (error) {
                 toast.error("Failed to fetch posts.");
                 setAllPosts([]); // Set to empty array on error to prevent crash
