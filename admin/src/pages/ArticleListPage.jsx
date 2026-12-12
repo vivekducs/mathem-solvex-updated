@@ -14,7 +14,8 @@ const ArticleListPage = () => {
         const fetchPosts = async () => {
             try {
                 const response = await api.get('/posts');
-                setPosts(response.data);
+                const postsData = Array.isArray(response.data) ? response.data : (response.data?.posts || []);
+                setPosts(postsData);
             } catch (error) {
                 console.error("Failed to fetch posts", error);
             } finally {

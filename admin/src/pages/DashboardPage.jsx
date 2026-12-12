@@ -55,7 +55,10 @@ const DashboardPage = () => {
                 const sessionRes = results[2];
 
                 if (statsRes.status === 'fulfilled') setStats(statsRes.value.data);
-                if (postsRes.status === 'fulfilled') setRecentPosts(postsRes.value.data);
+                if (postsRes.status === 'fulfilled') {
+                    const postsPayload = postsRes.value.data;
+                    setRecentPosts(Array.isArray(postsPayload) ? postsPayload : (postsPayload?.posts || []));
+                }
                 if (sessionRes.status === 'fulfilled') setSessionStats(sessionRes.value.data);
 
                 // If ALL crucial endpoints failed, show a general error
