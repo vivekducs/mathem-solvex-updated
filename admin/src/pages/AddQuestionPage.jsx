@@ -31,6 +31,8 @@ const AddQuestionPage = () => {
 
     const [imageFiles, setImageFiles] = useState({});
     const [imagePreviews, setImagePreviews] = useState({});
+    const [clearFlags, setClearFlags] = useState({});
+    const [fileInputKeys, setFileInputKeys] = useState({});
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -127,9 +129,40 @@ const AddQuestionPage = () => {
         const { name, files } = e.target;
         if (files[0]) {
             setImageFiles(prev => ({ ...prev, [name]: files[0] }));
+            setClearFlags(prev => ({ ...prev, [name]: false }));
             // Generate local preview URL
             const url = URL.createObjectURL(files[0]);
             setImagePreviews(prev => ({ ...prev, [name]: url }));
+        }
+    };
+
+    const handleRemoveImage = (fieldKey, optionIndex = null) => {
+        setImageFiles(prev => {
+            const next = { ...prev };
+            delete next[fieldKey];
+            return next;
+        });
+        setImagePreviews(prev => {
+            const next = { ...prev };
+            delete next[fieldKey];
+            return next;
+        });
+        setFileInputKeys(prev => ({ ...prev, [fieldKey]: (prev[fieldKey] || 0) + 1 }));
+
+        if (optionIndex !== null) {
+            setClearFlags(prev => ({ ...prev, [`clearOption_${optionIndex}_Image`]: true }));
+            setFormData(prev => ({
+                ...prev,
+                options: prev.options.map((opt, idx) =>
+                    idx === optionIndex ? { ...opt, imageURL: '' } : opt
+                ),
+            }));
+        } else if (fieldKey === 'questionImage') {
+            setClearFlags(prev => ({ ...prev, clearQuestionImage: true }));
+            setFormData(prev => ({ ...prev, questionImageURL: '' }));
+        } else if (fieldKey === 'explanationImage') {
+            setClearFlags(prev => ({ ...prev, clearExplanationImage: true }));
+            setFormData(prev => ({ ...prev, explanationImageURL: '' }));
         }
     };
 
@@ -159,10 +192,24 @@ const AddQuestionPage = () => {
             return { ...prev, options: newOptions };
         });
 
-        // Cleanup removed option images from state to avoid sending garbage
-        const newImageFiles = { ...imageFiles };
-        delete newImageFiles[`option_${indexToRemove}_image`];
-        setImageFiles(newImageFiles);
+        // Re-index option image state after removing an option
+        const reindexOptionMap = (obj) => {
+            const next = {};
+            Object.entries(obj).forEach(([k, v]) => {
+                const match = k.match(/^option_(\d+)_image$/);
+                if (!match) {
+                    next[k] = v;
+                    return;
+                }
+                const idx = Number(match[1]);
+                if (idx < indexToRemove) next[k] = v;
+                else if (idx > indexToRemove) next[`option_${idx - 1}_image`] = v;
+            });
+            return next;
+        };
+        setImageFiles(prev => reindexOptionMap(prev));
+        setImagePreviews(prev => reindexOptionMap(prev));
+        setClearFlags({});
     };
 
     const handleSubmit = async (e) => {
@@ -185,6 +232,13 @@ const AddQuestionPage = () => {
         submissionData.append('difficulty', formData.difficulty);
         submissionData.append('options', JSON.stringify(formData.options));
 
+        // Append clear flags when existing images were removed
+        Object.entries(clearFlags).forEach(([flagKey, isCleared]) => {
+            if (isCleared) {
+                submissionData.append(flagKey, 'true');
+            }
+        });
+
         // Append files
         for (const key in imageFiles) {
             if (imageFiles[key]) {
@@ -201,10 +255,16 @@ const AddQuestionPage = () => {
                 await api.post('/questions', submissionData);
                 toast.success('Question added successfully!');
                 setFormData(prev => ({
-                    ...prev, questionText: '', explanationText: '', videoURL: '',
+                    ...prev, questionText: '', questionImageURL: '', explanationText: '', explanationImageURL: '', videoURL: '',
                     options: prev.options.map(opt => ({ ...opt, text: '', imageURL: '' }))
                 }));
                 setImageFiles({});
+                setImagePreviews({});
+                setClearFlags({});
+                setFileInputKeys(prev => ({
+                    questionImage: (prev.questionImage || 0) + 1,
+                    explanationImage: (prev.explanationImage || 0) + 1,
+                }));
                 window.scrollTo(0, 0);
             }
         } catch (err) {
@@ -340,8 +400,25 @@ const AddQuestionPage = () => {
                                 )}
                             </div>
                             <div className={styles.fileInputWrapper}>
-                                <label><ImageIcon size={18} /> Image for Question (Optional)</label>
-                                <input type="file" name="questionImage" onChange={handleFileChange} accept="image/*" />
+                                <div className={styles.fileHeaderRow}>
+                                    <label><ImageIcon size={18} /> Image for Question (Optional)</label>
+                                    {(imagePreviews.questionImage || formData.questionImageURL) && (
+                                        <button
+                                            type="button"
+                                            className={styles.removeImageBtn}
+                                            onClick={() => handleRemoveImage('questionImage')}
+                                        >
+                                            <Trash2 size={14} /> Remove Image
+                                        </button>
+                                    )}
+                                </div>
+                                <input
+                                    key={fileInputKeys.questionImage || 0}
+                                    type="file"
+                                    name="questionImage"
+                                    onChange={handleFileChange}
+                                    accept="image/*"
+                                />
                             </div>
                         </div>
 
@@ -389,8 +466,25 @@ const AddQuestionPage = () => {
                                         )}
 
                                         <div className={styles.fileInputWrapperSmall}>
-                                            <label><ImageIcon size={14} /> Option Image (Optional)</label>
-                                            <input type="file" name={`option_${index}_image`} onChange={handleFileChange} accept="image/*" />
+                                            <div className={styles.fileHeaderRow}>
+                                                <label><ImageIcon size={14} /> Option Image (Optional)</label>
+                                                {(imagePreviews[`option_${index}_image`] || option.imageURL) && (
+                                                    <button
+                                                        type="button"
+                                                        className={styles.removeImageBtn}
+                                                        onClick={() => handleRemoveImage(`option_${index}_image`, index)}
+                                                    >
+                                                        <Trash2 size={14} /> Remove Image
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <input
+                                                key={fileInputKeys[`option_${index}_image`] || 0}
+                                                type="file"
+                                                name={`option_${index}_image`}
+                                                onChange={handleFileChange}
+                                                accept="image/*"
+                                            />
                                         </div>
                                     </motion.div>
                                 ))}
@@ -427,6 +521,27 @@ const AddQuestionPage = () => {
                                         placeholder="Explain the solution step by step..."
                                     />
                                 )}
+                            </div>
+                            <div className={styles.fileInputWrapper}>
+                                <div className={styles.fileHeaderRow}>
+                                    <label><ImageIcon size={18} /> Image for Explanation (Optional)</label>
+                                    {(imagePreviews.explanationImage || formData.explanationImageURL) && (
+                                        <button
+                                            type="button"
+                                            className={styles.removeImageBtn}
+                                            onClick={() => handleRemoveImage('explanationImage')}
+                                        >
+                                            <Trash2 size={14} /> Remove Image
+                                        </button>
+                                    )}
+                                </div>
+                                <input
+                                    key={fileInputKeys.explanationImage || 0}
+                                    type="file"
+                                    name="explanationImage"
+                                    onChange={handleFileChange}
+                                    accept="image/*"
+                                />
                             </div>
                         </div>
 
