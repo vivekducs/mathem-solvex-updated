@@ -34,6 +34,7 @@ const publicQuestionsKey = (q) => `pubQ:${JSON.stringify(q)}`;
 const publicByIdKey      = (id) => `pubById:${id}`;
 const relatedKey         = (id) => `related:${id}`;
 const FILTER_KEY         = 'filterOptions';
+const TOPICS_KEY         = 'topicsDirectory';
 
 // Invalidate all public caches on any write
 const bustCache = () => cache.flushAll();
@@ -557,6 +558,65 @@ exports.getFilterOptions = async (req, res) => {
     } catch (error) {
         console.error('Error fetching filter options:', error);
         res.status(500).json({ message: 'Server Error' });
+    }
+};
+
+/**
+ * GET /api/questions/topics (Public)
+ * Returns aggregated subject + topic counts for crawlable Topic Hub pages.
+ */
+exports.getTopicDirectory = async (req, res) => {
+    try {
+        const hit = cache.get(TOPICS_KEY);
+        if (hit) {
+            setCache(res, 3600, 7200);
+            return res.status(200).json(hit);
+        }
+
+        const rows = await Question.aggregate([
+            {
+                $match: {
+                    subject: { $exists: true, $nin: [null, ''] },
+                    topic: { $exists: true, $nin: [null, ''] },
+                },
+            },
+            {
+                $group: {
+                    _id: {
+                        subject: '$subject',
+                        topic: '$topic',
+                    },
+                    count: { $sum: 1 },
+                    exams: { $addToSet: '$exam' },
+                    latestYear: { $max: '$year' },
+                },
+            },
+            { $sort: { count: -1, '_id.subject': 1, '_id.topic': 1 } },
+            {
+                $project: {
+                    _id: 0,
+                    subject: '$_id.subject',
+                    topic: '$_id.topic',
+                    count: 1,
+                    exams: {
+                        $filter: {
+                            input: '$exams',
+                            as: 'ex',
+                            cond: { $and: [{ $ne: ['$$ex', null] }, { $ne: ['$$ex', ''] }] },
+                        },
+                    },
+                    latestYear: 1,
+                },
+            },
+        ]);
+
+        const payload = { topics: rows };
+        cache.set(TOPICS_KEY, payload, 3600);
+        setCache(res, 3600, 7200);
+        return res.status(200).json(payload);
+    } catch (error) {
+        console.error('Error building topic directory:', error);
+        return res.status(500).json({ message: 'Server Error' });
     }
 };
 

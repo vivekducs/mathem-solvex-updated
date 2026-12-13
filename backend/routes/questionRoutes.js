@@ -8,6 +8,7 @@ const {
     deleteQuestion, 
     getQuestionStats,
     getFilterOptions,
+    getTopicDirectory,
     getPublicQuestions, 
     getPublicQuestionById, 
     getRelatedQuestions
@@ -37,6 +38,9 @@ router.get('/public', getPublicQuestions);
 router.get('/public/:id', getPublicQuestionById); 
 // GET /api/questions/filters - Gets all unique filter options (publicly accessible)
 router.get('/filters', getFilterOptions);
+
+// GET /api/questions/topics - Gets subject+topic counts for SEO Topic Hub pages
+router.get('/topics', getTopicDirectory);
 
 // GET /api/questions/:id/related - Gets related questions based on topic and exam (publicly accessible)
 router.get('/public/:id/related', getRelatedQuestions);
