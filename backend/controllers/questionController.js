@@ -120,18 +120,43 @@ exports.getQuestions = async (req, res) => {
 };
 
 exports.getPublicQuestions = async (req, res) => {
-    // cache check
+    const hasCustomIds = Boolean(req.query.ids && String(req.query.ids).trim());
+    // cache check (skip for per-user id lists to prevent cache bloat)
     const cacheKey = publicQuestionsKey(req.query);
-    const hit = cache.get(cacheKey);
-    if (hit) {
-        setCache(res, 120, 600);
-        return res.status(200).json(hit);
+    if (!hasCustomIds) {
+        const hit = cache.get(cacheKey);
+        if (hit) {
+            setCache(res, 120, 600);
+            return res.status(200).json(hit);
+        }
     }
     try {
-        const page = parseInt(req.query.page || 1);
-        const limit = parseInt(req.query.limit || 10); // This will now correctly be overridden by frontend
+        const page = Math.max(parseInt(req.query.page || 1, 10) || 1, 1);
+        const limit = Math.min(Math.max(parseInt(req.query.limit || 10, 10) || 10, 1), 300);
 
         const query = {};
+        if (hasCustomIds) {
+            const rawIds = String(req.query.ids)
+                .split(',')
+                .map((s) => s.trim())
+                .filter((id) => mongoose.Types.ObjectId.isValid(id))
+                .slice(0, 100);
+
+            if (rawIds.length === 0) {
+                return res.status(200).json({
+                    questions: [],
+                    totalDocs: 0,
+                    limit,
+                    page: 1,
+                    totalPages: 1,
+                    hasNextPage: false,
+                    hasPrevPage: false,
+                    nextPage: null,
+                    prevPage: null,
+                });
+            }
+            query._id = { $in: rawIds.map((id) => new mongoose.Types.ObjectId(id)) };
+        }
         // Add your filter logic back in here, based on req.query
         // Example:
         if (req.query.exam) query.exam = req.query.exam;
@@ -191,8 +216,12 @@ exports.getPublicQuestions = async (req, res) => {
             nextPage: result.nextPage,
             prevPage: result.prevPage,
         };
-        cache.set(cacheKey, payload, 300); // 5-min cache
-        setCache(res, 120, 600);
+        if (!hasCustomIds) {
+            cache.set(cacheKey, payload, 300); // 5-min cache
+            setCache(res, 120, 600);
+        } else {
+            res.set('Cache-Control', 'private, no-store');
+        }
         res.status(200).json(payload);
 
     } catch (error) {
