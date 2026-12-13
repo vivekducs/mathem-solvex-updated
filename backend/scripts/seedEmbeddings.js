@@ -39,11 +39,9 @@ const DELAY_MS = 500; // 500ms between requests to avoid rate limits
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ─────────────────────────────────────────────────────────
 // Direct REST call for embeddings — bypasses the @google/genai
 // SDK's broken embedContent. Uses stable v1beta REST endpoint.
 // Returns a vector (number[]).
-// ─────────────────────────────────────────────────────────
 const embedTextREST = async (text) => {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/embedding-001:embedContent?key=${process.env.GEMINI_API_KEY}`;
   const response = await axios.post(url, {
