@@ -857,11 +857,15 @@ exports.getDailyQuestion = async (req, res) => {
         // IST calendar date YYYY-MM-DD (UTC+5:30)
         const ist = new Date(now.getTime() + 330 * 60 * 1000);
         const dateKey = ist.toISOString().slice(0, 10);
+        const secondsElapsedToday =
+            ist.getUTCHours() * 3600 + ist.getUTCMinutes() * 60 + ist.getUTCSeconds();
+        const ttlUntilMidnight = Math.max(60, 86400 - secondsElapsedToday);
+        const edgeMaxAge = Math.min(ttlUntilMidnight, 3600);
         const cacheKey = `dailyQ:${dateKey}`;
 
         const hit = cache.get(cacheKey);
         if (hit) {
-            setCache(res, 1800, 3600);
+            setCache(res, Math.min(edgeMaxAge, 900), edgeMaxAge);
             return res.status(200).json(hit);
         }
 
@@ -887,8 +891,8 @@ exports.getDailyQuestion = async (req, res) => {
         }
 
         const payload = { dateKey, question };
-        cache.set(cacheKey, payload, 21600); // 6-hour cache
-        setCache(res, 1800, 3600);
+        cache.set(cacheKey, payload, ttlUntilMidnight);
+        setCache(res, Math.min(edgeMaxAge, 900), edgeMaxAge);
         return res.status(200).json(payload);
     } catch (error) {
         console.error('Error fetching daily question:', error);
