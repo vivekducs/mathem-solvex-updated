@@ -62,36 +62,63 @@ exports.getQuestions = async (req, res) => {
             subject,
             topic, // Added topic filter
             year,
+            difficulty,
+            qualityFilter,
             sortField = 'updatedAt', // Default sort field
             sortOrder = -1 // -1 for descending (latest first), 1 for ascending
         } = req.query;
 
-        const query = {};
+        const andConditions = [];
 
         // Build search query (optimized for text index if available, otherwise regex)
         if (search) {
             const isNumericSearch = !isNaN(search) && search.trim() !== '';
             if (isNumericSearch) {
-                query.questionNumber = parseInt(search);
+                andConditions.push({ questionNumber: parseInt(search, 10) });
             } else {
                 const safeSearch = escapeRegex(search);
-                query.$or = [
-                    { questionText: { $regex: safeSearch, $options: 'i' } },
-                    { subject: { $regex: safeSearch, $options: 'i' } },
-                    { topic: { $regex: safeSearch, $options: 'i' } },
-                    { 'options.text': { $regex: safeSearch, $options: 'i' } }, // Search within option texts
-                ];
+                andConditions.push({
+                    $or: [
+                        { questionText: { $regex: safeSearch, $options: 'i' } },
+                        { subject: { $regex: safeSearch, $options: 'i' } },
+                        { topic: { $regex: safeSearch, $options: 'i' } },
+                        { 'options.text': { $regex: safeSearch, $options: 'i' } }, // Search within option texts
+                    ],
+                });
             }
         }
 
         // Add filters
-        if (exam) query.exam = exam;
-        if (subject) query.subject = { $regex: escapeRegex(subject), $options: 'i' };
-        if (topic) query.topic = { $regex: escapeRegex(topic), $options: 'i' };
+        if (exam) andConditions.push({ exam });
+        if (subject) andConditions.push({ subject: { $regex: escapeRegex(subject), $options: 'i' } });
+        if (topic) andConditions.push({ topic: { $regex: escapeRegex(topic), $options: 'i' } });
+        if (difficulty && ['Easy', 'Medium', 'Hard'].includes(difficulty)) {
+            andConditions.push({ difficulty });
+        }
         if (year) {
             const parsedYear = parseInt(year, 10);
-            if (!Number.isNaN(parsedYear)) query.year = parsedYear;
+            if (!Number.isNaN(parsedYear)) andConditions.push({ year: parsedYear });
         }
+
+        // Content quality audit filters
+        if (qualityFilter === 'missing_explanation') {
+            andConditions.push({
+                $and: [
+                    { $or: [{ explanationText: { $exists: false } }, { explanationText: null }, { explanationText: '' }] },
+                    { $or: [{ explanationImageURL: { $exists: false } }, { explanationImageURL: null }, { explanationImageURL: '' }] },
+                ],
+            });
+        } else if (qualityFilter === 'missing_video') {
+            andConditions.push({
+                $or: [{ videoURL: { $exists: false } }, { videoURL: null }, { videoURL: '' }],
+            });
+        } else if (qualityFilter === 'missing_topic') {
+            andConditions.push({
+                $or: [{ topic: { $exists: false } }, { topic: null }, { topic: '' }],
+            });
+        }
+
+        const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
         const options = {
             page: parseInt(page),
@@ -617,6 +644,107 @@ exports.getTopicDirectory = async (req, res) => {
     } catch (error) {
         console.error('Error building topic directory:', error);
         return res.status(500).json({ message: 'Server Error' });
+    }
+};
+
+/**
+ * PATCH /api/questions/bulk (Admin/Protected)
+ * Bulk update whitelisted metadata fields on selected questions.
+ */
+exports.bulkUpdateQuestions = async (req, res) => {
+    try {
+        const { ids, updates = {} } = req.body || {};
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return res.status(400).json({ message: 'Please select at least one question.' });
+        }
+
+        const validIds = ids
+            .filter((id) => mongoose.Types.ObjectId.isValid(id))
+            .slice(0, 200)
+            .map((id) => new mongoose.Types.ObjectId(id));
+
+        if (validIds.length === 0) {
+            return res.status(400).json({ message: 'No valid question IDs provided.' });
+        }
+
+        const setFields = {};
+        if (typeof updates.exam === 'string' && updates.exam.trim()) {
+            setFields.exam = updates.exam.trim();
+        }
+        if (typeof updates.subject === 'string' && updates.subject.trim()) {
+            setFields.subject = updates.subject.trim();
+        }
+        if (typeof updates.topic === 'string' && updates.topic.trim()) {
+            setFields.topic = updates.topic.trim();
+        }
+        if (updates.year !== undefined && updates.year !== '') {
+            const parsedYear = parseInt(updates.year, 10);
+            if (Number.isNaN(parsedYear) || parsedYear < 1900 || parsedYear > new Date().getFullYear()) {
+                return res.status(400).json({ message: 'Invalid year in bulk update.' });
+            }
+            setFields.year = parsedYear;
+        }
+        if (updates.difficulty && ['Easy', 'Medium', 'Hard'].includes(updates.difficulty)) {
+            setFields.difficulty = updates.difficulty;
+        }
+
+        if (Object.keys(setFields).length === 0) {
+            return res.status(400).json({ message: 'No valid update fields specified.' });
+        }
+
+        const result = await Question.updateMany(
+            { _id: { $in: validIds } },
+            { $set: setFields }
+        );
+
+        bustCache();
+        return res.status(200).json({
+            message: `Updated ${result.modifiedCount || 0} questions.`,
+            matchedCount: result.matchedCount || 0,
+            modifiedCount: result.modifiedCount || 0,
+        });
+    } catch (error) {
+        console.error('Bulk update error:', error);
+        return res.status(500).json({ message: 'Server error during bulk update.' });
+    }
+};
+
+/**
+ * DELETE /api/questions/bulk (Admin/Protected)
+ * Bulk delete selected questions and clean up their storage images.
+ */
+exports.bulkDeleteQuestions = async (req, res) => {
+    try {
+        const { ids } = req.body || {};
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return res.status(400).json({ message: 'Please select at least one question.' });
+        }
+
+        const validIds = ids
+            .filter((id) => mongoose.Types.ObjectId.isValid(id))
+            .slice(0, 100)
+            .map((id) => new mongoose.Types.ObjectId(id));
+
+        if (validIds.length === 0) {
+            return res.status(400).json({ message: 'No valid question IDs provided.' });
+        }
+
+        const docs = await Question.find({ _id: { $in: validIds } }).lean();
+        const urlsToDelete = docs.flatMap((doc) => collectQuestionAllImageUrls(doc));
+
+        const result = await Question.deleteMany({ _id: { $in: validIds } });
+        if (urlsToDelete.length > 0) {
+            await deleteUnusedImages(urlsToDelete, []);
+        }
+
+        bustCache();
+        return res.status(200).json({
+            message: `Deleted ${result.deletedCount || 0} questions.`,
+            deletedCount: result.deletedCount || 0,
+        });
+    } catch (error) {
+        console.error('Bulk delete error:', error);
+        return res.status(500).json({ message: 'Server error during bulk delete.' });
     }
 };
 

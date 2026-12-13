@@ -6,6 +6,8 @@ const {
     createQuestion, 
     updateQuestion, 
     deleteQuestion, 
+    bulkUpdateQuestions,
+    bulkDeleteQuestions,
     getQuestionStats,
     getFilterOptions,
     getTopicDirectory,
@@ -54,6 +56,10 @@ router.get('/public/:id/related', getRelatedQuestions);
 
 // GET /api/questions/stats - Gets dashboard stats (Protected)
 router.get('/stats', protect, getQuestionStats);
+
+// Bulk admin operations (must come before /:id)
+router.patch('/bulk', protect, bulkUpdateQuestions);
+router.delete('/bulk', protect, bulkDeleteQuestions);
 
 // Routes for /api/questions (GET all, POST new)
 router.route('/')
