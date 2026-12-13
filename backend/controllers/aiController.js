@@ -1,6 +1,8 @@
 const { GoogleGenAI } = require("@google/genai");
 const { Pinecone } = require("@pinecone-database/pinecone");
 const axios = require("axios");
+const mongoose = require("mongoose");
+const Question = require("../models/Question");
 
 const genAI = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -138,56 +140,83 @@ Year: ${questionContext.year || "N/A"}
 Difficulty: ${questionContext.difficulty || "N/A"}`;
 };
 
-// Main controller
+// Shared RAG + Gemini chat setup for both JSON and SSE streaming endpoints
+const prepareTutorSession = async ({ message, history = [], questionContext, questionId }) => {
+  const formattedHistory = formatHistory(history);
+  const questionSection = buildQuestionContext(questionContext);
+
+  let retrievedContext = "";
+  let relatedIds = [];
+  let relatedQuestions = [];
+
+  try {
+    if (index) {
+      const queryEmbedding = await embedTextREST(message.trim());
+      const queryResponse = await index.query({
+        vector: queryEmbedding,
+        topK: 4,
+        includeMetadata: true,
+      });
+
+      if (queryResponse.matches && queryResponse.matches.length > 0) {
+        const matches = queryResponse.matches
+          .filter((m) => !questionId || String(m.id) !== String(questionId))
+          .slice(0, 3);
+        relatedIds = matches.map((match) => match.id);
+
+        if (matches.length > 0) {
+          retrievedContext = `\n─────────────────────────────────────────────────\nRETRIEVED PAST QUESTIONS (CONTEXT):\nThe following are past exam questions mathematically or conceptually related to the student's doubt. Use this information to help them if relevant.\n\n`;
+          matches.forEach((match, idx) => {
+            const meta = match.metadata || {};
+            retrievedContext += `${idx + 1}. [Exam: ${meta.exam || "Unknown"}, Year: ${meta.year || "Unknown"}] - ${meta.textSummary || ""}\n`;
+          });
+          retrievedContext += `─────────────────────────────────────────────────\n`;
+        }
+      }
+    }
+  } catch (ragError) {
+    console.error("RAG Retrieval Error:", ragError?.message || ragError);
+  }
+
+  // Enrich relatedIds with Question metadata cards for student UI
+  const validObjectIds = relatedIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+  if (validObjectIds.length > 0) {
+    try {
+      const docs = await Question.find({ _id: { $in: validObjectIds } })
+        .select("_id questionNumber exam subject topic year questionText")
+        .lean();
+      const byId = new Map(docs.map((d) => [String(d._id), d]));
+      relatedQuestions = validObjectIds.map((id) => byId.get(String(id))).filter(Boolean);
+    } catch (dbErr) {
+      console.error("Related question hydration error:", dbErr?.message || dbErr);
+    }
+  }
+
+  const chat = genAI.chats.create({
+    model: "gemini-2.5-flash",
+    config: {
+      systemInstruction: SYSTEM_PROMPT + "\n" + retrievedContext + questionSection,
+    },
+    history: formattedHistory,
+  });
+
+  return { chat, relatedIds, relatedQuestions };
+};
+
+// Standard JSON chat controller
 const chatWithTutor = async (req, res) => {
-  const { message, history = [], questionContext } = req.body;
+  const { message, history = [], questionContext, questionId } = req.body;
 
   if (!message || !message.trim()) {
     return res.status(400).json({ message: "Message is required" });
   }
 
   try {
-    const formattedHistory = formatHistory(history);
-    const questionSection = buildQuestionContext(questionContext);
-
-    let retrievedContext = "";
-    let relatedIds = [];
-
-    try {
-      if (index) {
-        // Embed the user's message
-        const queryEmbedding = await embedTextREST(message.trim());
-        
-        // Query Pinecone
-        const queryResponse = await index.query({
-          vector: queryEmbedding,
-          topK: 3,
-          includeMetadata: true,
-        });
-
-        if (queryResponse.matches && queryResponse.matches.length > 0) {
-          relatedIds = queryResponse.matches.map(match => match.id);
-          
-          retrievedContext = `\n─────────────────────────────────────────────────\nRETRIEVED PAST QUESTIONS (CONTEXT):\nThe following are past exam questions mathematically or conceptually related to the student's doubt. Use this information to help them if relevant.\n\n`;
-          
-          queryResponse.matches.forEach((match, idx) => {
-            const meta = match.metadata || {};
-            retrievedContext += `${idx + 1}. [Exam: ${meta.exam || 'Unknown'}, Year: ${meta.year || 'Unknown'}] - ${meta.textSummary || ''}\n`;
-          });
-          retrievedContext += `─────────────────────────────────────────────────\n`;
-        }
-      }
-    } catch (ragError) {
-      console.error("RAG Retrieval Error:", ragError?.message || ragError);
-      // Continue without RAG if Pinecone fails
-    }
-
-    const chat = genAI.chats.create({
-      model: "gemini-2.5-flash",
-      config: {
-        systemInstruction: SYSTEM_PROMPT + "\n" + retrievedContext + questionSection,
-      },
-      history: formattedHistory,
+    const { chat, relatedIds, relatedQuestions } = await prepareTutorSession({
+      message,
+      history,
+      questionContext,
+      questionId,
     });
 
     const response = await chat.sendMessage({
@@ -196,9 +225,9 @@ const chatWithTutor = async (req, res) => {
 
     return res.status(200).json({
       text: response.text,
-      relatedIds: relatedIds,
+      relatedIds,
+      relatedQuestions,
     });
-
   } catch (error) {
     console.error("AI Tutor Error:", error?.message || error);
     return res.status(500).json({
@@ -207,4 +236,61 @@ const chatWithTutor = async (req, res) => {
   }
 };
 
-module.exports = { chatWithTutor };
+// Streaming SSE chat controller
+const chatWithTutorStream = async (req, res) => {
+  const { message, history = [], questionContext, questionId } = req.body;
+
+  if (!message || !message.trim()) {
+    return res.status(400).json({ message: "Message is required" });
+  }
+
+  let closed = false;
+  req.on("close", () => {
+    closed = true;
+  });
+
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") res.flushHeaders();
+
+  const sendEvent = (event, payload) => {
+    if (closed || res.writableEnded) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  try {
+    const { chat, relatedIds, relatedQuestions } = await prepareTutorSession({
+      message,
+      history,
+      questionContext,
+      questionId,
+    });
+
+    const stream = await chat.sendMessageStream({
+      message: message.trim(),
+    });
+
+    for await (const chunk of stream) {
+      if (closed) break;
+      const delta = chunk?.text || "";
+      if (delta) {
+        sendEvent("chunk", { delta });
+      }
+    }
+
+    if (!closed) {
+      sendEvent("done", { relatedIds, relatedQuestions });
+      res.end();
+    }
+  } catch (error) {
+    console.error("AI Tutor Stream Error:", error?.message || error);
+    sendEvent("error", {
+      message: "AI Tutor is busy right now. Please try again in a moment.",
+    });
+    if (!res.writableEnded) res.end();
+  }
+};
+
+module.exports = { chatWithTutor, chatWithTutorStream };

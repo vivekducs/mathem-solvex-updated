@@ -37,7 +37,16 @@ app.disable('x-powered-by');
 
 
 // --- 3) CORE MIDDLEWARE ---
-app.use(compression());
+app.use(
+    compression({
+        filter: (req, res) => {
+            if (req.path === '/api/ai/chat/stream' || req.headers.accept === 'text/event-stream') {
+                return false;
+            }
+            return compression.filter(req, res);
+        },
+    })
+);
 app.use(
     helmet({
         contentSecurityPolicy: false,

@@ -1,6 +1,6 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { chatWithTutor } = require('../controllers/aiController');
+const { chatWithTutor, chatWithTutorStream } = require('../controllers/aiController');
 
 const router = express.Router();
 
@@ -15,8 +15,8 @@ const aiLimiter = rateLimit({
   },
 });
 
-// Route: POST /api/ai/chat
-// Description: Handles chat requests to the AI tutor (Vivek)
+// Route: POST /api/ai/chat (JSON fallback) & POST /api/ai/chat/stream (SSE streaming)
 router.post('/chat', aiLimiter, chatWithTutor);
+router.post('/chat/stream', aiLimiter, chatWithTutorStream);
 
 module.exports = router;
