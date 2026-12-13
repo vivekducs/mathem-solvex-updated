@@ -4,6 +4,7 @@ const {
     getQuestions, 
     getQuestionById, 
     createQuestion, 
+    bulkCreateQuestions,
     updateQuestion, 
     deleteQuestion, 
     bulkUpdateQuestions,
@@ -58,6 +59,7 @@ router.get('/public/:id/related', getRelatedQuestions);
 router.get('/stats', protect, getQuestionStats);
 
 // Bulk admin operations (must come before /:id)
+router.post('/bulk', protect, bulkCreateQuestions);
 router.patch('/bulk', protect, bulkUpdateQuestions);
 router.delete('/bulk', protect, bulkDeleteQuestions);
 

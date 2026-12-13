@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const NodeCache = require('node-cache');
 const Question = require('../models/Question.js'); // Ensure this path is correct
+const Counter = require('../models/Counter.js');
 const { uploadImage, deleteUnusedImages, extractStorageUrlsFromHtml } = require('../utils/storageUtils.js');
 const sanitizeRichHtml = require('../utils/sanitizeRichHtml.js');
 
@@ -644,6 +645,104 @@ exports.getTopicDirectory = async (req, res) => {
     } catch (error) {
         console.error('Error building topic directory:', error);
         return res.status(500).json({ message: 'Server Error' });
+    }
+};
+
+/**
+ * POST /api/questions/bulk (Admin/Protected)
+ * Bulk create validated questions from Word/PDF batch import.
+ */
+exports.bulkCreateQuestions = async (req, res) => {
+    try {
+        const { questions = [], defaults = {} } = req.body || {};
+        if (!Array.isArray(questions) || questions.length === 0) {
+            return res.status(400).json({ message: 'Please provide at least one question to import.' });
+        }
+
+        const batchSlice = questions.slice(0, 100);
+        const docsToInsert = [];
+        const validationErrors = [];
+
+        batchSlice.forEach((raw, idx) => {
+            const exam = String(raw?.exam || defaults?.exam || '').trim();
+            const subject = String(raw?.subject || defaults?.subject || '').trim();
+            const topic = String(raw?.topic || defaults?.topic || '').trim();
+            const questionType = String(raw?.questionType || defaults?.questionType || 'PYQ').trim() || 'PYQ';
+            const difficulty = ['Easy', 'Medium', 'Hard'].includes(raw?.difficulty)
+                ? raw.difficulty
+                : (['Easy', 'Medium', 'Hard'].includes(defaults?.difficulty) ? defaults.difficulty : 'Medium');
+            const parsedYear = raw?.year !== undefined && raw?.year !== ''
+                ? Number(raw.year)
+                : (defaults?.year ? Number(defaults.year) : undefined);
+
+            const questionText = sanitizeRichHtml(String(raw?.questionText || '').trim());
+            const explanationText = sanitizeRichHtml(String(raw?.explanationText || '').trim());
+            const rawOpts = Array.isArray(raw?.options) ? raw.options : [];
+            const sanitizedOptions = rawOpts
+                .filter((opt) => (typeof opt?.text === 'string' && opt.text.trim()) || opt?.imageURL)
+                .map((opt) => ({
+                    text: typeof opt?.text === 'string' ? sanitizeRichHtml(opt.text.trim()) : '',
+                    imageURL: opt?.imageURL ? String(opt.imageURL).trim() : '',
+                    isCorrect: Boolean(opt?.isCorrect),
+                }));
+
+            if (!exam || !subject || !topic || !questionText) {
+                validationErrors.push(`Item #${idx + 1}: missing exam, subject, topic, or question text.`);
+                return;
+            }
+            if (sanitizedOptions.length < 2) {
+                validationErrors.push(`Item #${idx + 1}: at least two options are required.`);
+                return;
+            }
+            if (!sanitizedOptions.some((o) => o.isCorrect)) {
+                validationErrors.push(`Item #${idx + 1}: mark at least one correct option.`);
+                return;
+            }
+
+            docsToInsert.push({
+                exam,
+                subject,
+                topic,
+                questionType,
+                year: parsedYear && !Number.isNaN(parsedYear) ? parsedYear : undefined,
+                questionText,
+                options: sanitizedOptions,
+                explanationText,
+                difficulty,
+            });
+        });
+
+        if (docsToInsert.length === 0) {
+            return res.status(400).json({
+                message: validationErrors[0] || 'No valid questions found in batch.',
+                errors: validationErrors,
+            });
+        }
+
+        // Reserve monotonic sequential questionNumber block atomically
+        const counter = await Counter.findByIdAndUpdate(
+            { _id: 'questionNumber' },
+            { $inc: { seq: docsToInsert.length } },
+            { new: true, upsert: true }
+        );
+        const startNum = (counter.seq || docsToInsert.length) - docsToInsert.length + 1;
+        const numberedDocs = docsToInsert.map((doc, idx) => ({
+            ...doc,
+            questionNumber: startNum + idx,
+        }));
+
+        const inserted = await Question.insertMany(numberedDocs, { ordered: true });
+        bustCache();
+
+        return res.status(201).json({
+            message: `Successfully imported ${inserted.length} question(s).`,
+            insertedCount: inserted.length,
+            questions: inserted,
+            skippedErrors: validationErrors,
+        });
+    } catch (error) {
+        console.error('Bulk create error:', error);
+        return res.status(500).json({ message: 'Server error during batch import.', error: error.message });
     }
 };
 
