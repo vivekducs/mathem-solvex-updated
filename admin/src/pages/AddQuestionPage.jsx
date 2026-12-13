@@ -326,7 +326,17 @@ const AddQuestionPage = () => {
                 {/* Editor Pane */}
                 <div className={styles.editorPane}>
                     {!isEditMode && (
-                        <DocumentImportPanel onApplyQuestion={handleApplyExtractedQuestion} />
+                        <DocumentImportPanel
+                            onApplyQuestion={handleApplyExtractedQuestion}
+                            defaultMetadata={{
+                                exam: formData.exam,
+                                subject: formData.subject,
+                                topic: formData.topic,
+                                year: formData.year,
+                                difficulty: formData.difficulty,
+                                questionType: formData.questionType,
+                            }}
+                        />
                     )}
                     <form onSubmit={handleSubmit} className={styles.formContainer}>
                         <AnimatePresence>
