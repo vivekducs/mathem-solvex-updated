@@ -9,6 +9,7 @@ const {
     getQuestionStats,
     getFilterOptions,
     getTopicDirectory,
+    getDailyQuestion,
     getPublicQuestions, 
     getPublicQuestionById, 
     getRelatedQuestions
@@ -41,6 +42,9 @@ router.get('/filters', getFilterOptions);
 
 // GET /api/questions/topics - Gets subject+topic counts for SEO Topic Hub pages
 router.get('/topics', getTopicDirectory);
+
+// GET /api/questions/daily - Question of the Day
+router.get('/daily', getDailyQuestion);
 
 // GET /api/questions/:id/related - Gets related questions based on topic and exam (publicly accessible)
 router.get('/public/:id/related', getRelatedQuestions);

@@ -621,6 +621,55 @@ exports.getTopicDirectory = async (req, res) => {
 };
 
 /**
+ * GET /api/questions/daily (Public)
+ * Deterministic Question of the Day seeded by IST calendar date.
+ */
+exports.getDailyQuestion = async (req, res) => {
+    try {
+        const now = new Date();
+        // IST calendar date YYYY-MM-DD (UTC+5:30)
+        const ist = new Date(now.getTime() + 330 * 60 * 1000);
+        const dateKey = ist.toISOString().slice(0, 10);
+        const cacheKey = `dailyQ:${dateKey}`;
+
+        const hit = cache.get(cacheKey);
+        if (hit) {
+            setCache(res, 1800, 3600);
+            return res.status(200).json(hit);
+        }
+
+        const total = await Question.countDocuments({});
+        if (total === 0) {
+            return res.status(404).json({ message: 'No questions available' });
+        }
+
+        let hash = 0;
+        for (let i = 0; i < dateKey.length; i++) {
+            hash = (hash * 31 + dateKey.charCodeAt(i)) >>> 0;
+        }
+        const index = hash % total;
+
+        const question = await Question.findOne({})
+            .sort({ _id: 1 })
+            .skip(index)
+            .select('_id questionNumber exam subject topic year difficulty questionText questionImageURL options')
+            .lean();
+
+        if (!question) {
+            return res.status(404).json({ message: 'Daily question not found' });
+        }
+
+        const payload = { dateKey, question };
+        cache.set(cacheKey, payload, 21600); // 6-hour cache
+        setCache(res, 1800, 3600);
+        return res.status(200).json(payload);
+    } catch (error) {
+        console.error('Error fetching daily question:', error);
+        return res.status(500).json({ message: 'Server Error' });
+    }
+};
+
+/**
  * GET /api/questions/:id/related (Public/Admin)
  * Gets related questions based on topic and exam.
  */
