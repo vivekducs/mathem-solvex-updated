@@ -22,7 +22,7 @@
   --transition: .3s cubic-bezier(.22,1,.36,1);
 }
 
-/* ── Page shell ─────────────────────────────────── */
+/* Page shell */
 .container {
   max-width: 1200px;
   margin: 0 auto;
@@ -31,7 +31,7 @@
   min-height: 100vh;
 }
 
-/* ── Page header ─────────────────────────────────── */
+/* Page header */
 .pageHeader {
   text-align: center;
   margin-bottom: 60px;
@@ -56,7 +56,7 @@
   line-height: 1.7;
 }
 
-/* ── Loader ─────────────────────────────────────── */
+/* Loader */
 .loader {
   text-align: center;
   font-size: 1.1rem;
@@ -65,7 +65,7 @@
   letter-spacing: .05em;
 }
 
-/* ── Featured Card ──────────────────────────────── */
+/* Featured Card */
 .featuredCard {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -151,6 +151,7 @@
   line-height: 1.7;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
@@ -169,7 +170,7 @@
 
 .featuredCard:hover .readMore { gap: 14px; }
 
-/* ── Article Grid ────────────────────────────────── */
+/* Article Grid */
 .postGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -226,6 +227,7 @@
   margin: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -237,6 +239,7 @@
   flex: 1;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
@@ -254,7 +257,7 @@
 
 .postCard:hover .readMoreSmall { gap: 8px; }
 
-/* ── Pagination ──────────────────────────────────── */
+/* Pagination */
 .pagination {
   display: flex;
   align-items: center;
@@ -336,7 +339,7 @@
   user-select: none;
 }
 
-/* ── Empty state ─────────────────────────────────── */
+/* Empty state */
 .emptyState {
   text-align: center;
   padding: 80px 20px;
@@ -344,7 +347,7 @@
   font-size: 1.1rem;
 }
 
-/* ── Responsive ──────────────────────────────────── */
+/* Responsive */
 @media (max-width: 768px) {
   .featuredCard {
     grid-template-columns: 1fr;

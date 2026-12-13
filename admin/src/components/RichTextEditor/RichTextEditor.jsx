@@ -33,9 +33,7 @@ import { hydrateLatex } from '../../utils/mathHydration';
 import styles from './RichTextEditor.module.css';
 import MenuBar from './MenuBar';
 
-// ─────────────────────────────────────────────────────────────
 // FontSize extension (missing from @tiptap — create manually)
-// ─────────────────────────────────────────────────────────────
 const FontSize = Extension.create({
   name: 'fontSize',
 
@@ -60,9 +58,7 @@ const FontSize = Extension.create({
   },
 });
 
-// ─────────────────────────────────────────────────────────────
 // Custom Inline Math Node
-// ─────────────────────────────────────────────────────────────
 const MathNode = Node.create({
   name: 'math',
   group: 'inline',
@@ -104,9 +100,7 @@ const MathNode = Node.create({
   },
 });
 
-// ─────────────────────────────────────────────────────────────
 // Custom Block Math Node
-// ─────────────────────────────────────────────────────────────
 const MathBlockNode = Node.create({
   name: 'mathBlock',
   group: 'block',
@@ -147,14 +141,10 @@ const MathBlockNode = Node.create({
   },
 });
 
-// ─────────────────────────────────────────────────────────────
 // Lowlight for code highlighting
-// ─────────────────────────────────────────────────────────────
 const lowlight = createLowlight(common);
 
-// ─────────────────────────────────────────────────────────────
 // Editor extensions (dynamic based on mode)
-// ─────────────────────────────────────────────────────────────
 const getEditorExtensions = (isBlogMode) => {
   return [
     StarterKit.configure({
@@ -188,9 +178,7 @@ const getEditorExtensions = (isBlogMode) => {
   ];
 };
 
-// ─────────────────────────────────────────────────────────────
 // Main Component
-// ─────────────────────────────────────────────────────────────
 const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...', onImageUpload, onMathClick, editorType = 'default' }) => {
   const [showSource, setShowSource] = useState(null);
   const isUpdatingRef = useRef(false);
